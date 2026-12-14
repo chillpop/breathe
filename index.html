@@ -10,16 +10,25 @@
 <meta name="apple-mobile-web-app-title" content="Breathe">
 <title>Breathe with Roman</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; color: #e8ecf4;
-    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; overflow: hidden; }
+  html, body { margin: 0; background: #000; color: #e8ecf4;
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; overflow-x: hidden; }
+  html { scrollbar-width: none; }
+  html::-webkit-scrollbar { display: none; }
+  /* The page is taller than the screen and scrolls itself down a little (see SCROLL_TOP),
+     because iOS Safari draws scrolled page content behind its status bar and toolbar,
+     but not fixed-position content. */
+  #spacer { height: 300vh; }
   /* Two stacked viewers: the top one fades in over the bottom one. */
-  .layer { position: fixed; inset: 0; opacity: 0; pointer-events: none; }
+  .layer { position: absolute; left: 0; right: 0; opacity: 0; pointer-events: none; }   /* top, height: placeLayers() */
   .layer.front { pointer-events: auto; }   /* only the visible viewer takes clicks and drags */
-  .layer > div { width: 100vw; height: 100lvh; }
-  #guide { position: fixed; left: 50%; bottom: 12vh; width: 200px; transform: translateX(-50%) scale(1);
+  .layer > div { width: 100%; height: 100%; }
+  #guide { position: fixed; left: 50%; bottom: 12vh; width: 170px; transform: translateX(-50%) scale(1);
     transform-origin: left bottom; text-align: center; pointer-events: none; text-shadow: 0 1px 12px #000;
     transition: left 3s ease-in-out, bottom 3s ease-in-out, transform 3s ease-in-out; z-index: 5; }
   #guide.docked { left: calc(24px + env(safe-area-inset-left)); bottom: calc(40px + env(safe-area-inset-bottom)); transform: translateX(0) scale(.7); }
+  @media (max-width: 600px) {
+    #guide.docked { left: calc(6px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); }
+  }
   #ring { width: 90px; height: 90px; margin: 0 auto 14px; border: 2px solid rgba(232,236,244,.8);
     border-radius: 50%; transform: scale(.5); transition-property: transform;
     transition-timing-function: cubic-bezier(0.37, 0, 0.63, 1); /* sine in-out, same as the zoom */ }
@@ -51,6 +60,7 @@
 </style>
 </head>
 <body>
+<div id="spacer"></div>
 <div class="layer" id="layer0"><div id="v0"></div></div>
 <div class="layer" id="layer1"><div id="v1"></div></div>
 
@@ -155,6 +165,28 @@
     if (running) { stop(); start(); }
   });
   syncPanel();
+
+  // ---------- Edge-to-edge layout ----------
+  // Keep the page scrolled to SCROLL_TOP and the viewers on the page around what's on
+  // screen, reaching PAD px past each edge so they also fill the area under Safari's bars.
+  const SCROLL_TOP = 300, PAD = 150;
+  function placeLayers() {
+    for (const id of ["layer0", "layer1"]) {
+      const l = $(id);
+      l.style.top = (scrollY - PAD) + "px";
+      l.style.height = (innerHeight + 2 * PAD) + "px";
+    }
+  }
+  function pinScroll() { if (Math.abs(scrollY - SCROLL_TOP) > 1) scrollTo(0, SCROLL_TOP); placeLayers(); }
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  placeLayers();
+  addEventListener("scroll", pinScroll);
+  addEventListener("resize", pinScroll);
+  addEventListener("load", () => setTimeout(pinScroll, 50));
+  requestAnimationFrame(pinScroll);
+  // No page scrolling by touch or wheel; drags and pinches on the image still reach the viewer.
+  document.addEventListener("touchmove", (e) => { if (!e.target.closest("input")) e.preventDefault(); }, { passive: false });
+  document.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
 
   // ---------- Viewers and crossfade ----------
   const tileSource = (im) => ({
