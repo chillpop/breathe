@@ -8,6 +8,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Breathe">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="apple-touch-icon.png">
 <title>Space to Breathe</title>
 <style>
   html, body { margin: 0; background: #000; color: #e8ecf4;
@@ -31,11 +33,28 @@
   @media (max-width: 600px) {
     #guide.docked { left: calc(6px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); }
   }
-  #ring { width: 90px; height: 90px; margin: 0 auto 14px; border: 2px solid rgba(232,236,244,.8);
-    border-radius: 50%; transform: scale(.5); transition-property: transform;
+  /* --s is the ring's size (0.5 to 1). Animating it, instead of scaling the element,
+     keeps the outline, ticks and dot at a constant size while the circle grows and shrinks. */
+  @property --s { syntax: "<number>"; inherits: true; initial-value: .5; }
+  #ring { position: relative; width: 94px; height: 94px; margin: 0 auto 14px; --s: .5; transition-property: --s;
     transition-timing-function: cubic-bezier(0.37, 0, 0.63, 1); /* sine in-out, same as the zoom */ }
-  #phase { font-size: 28px; font-weight: 300; letter-spacing: .02em; }
+  #ring > * { position: absolute; left: 50%; top: 50%; }
+  #circle { width: calc(90px * var(--s)); height: calc(90px * var(--s)); transform: translate(-50%, -50%);
+    border: 2px solid rgba(232,236,244,.8); border-radius: 50%; }
+  /* With no text showing, a dot goes once around the circle per breath cycle. Ticks mark where
+     each step starts; they sit on the outline and are shorter than the dot, so it covers them. */
+  .tick, #dot { display: none; }
+  body.no-text.no-count.running .tick, body.no-text.no-count.running #dot { display: block; }
+  .tick { width: 2px; height: 5px; margin: -2.5px 0 0 -1px; background: rgba(232,236,244,.55); border-radius: 1px; }
+  #dot { z-index: 1; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff;
+    box-shadow: 0 0 8px 2px rgba(255,255,255,.7); }
+  #phase { font-size: 28px; height: 40px; font-weight: 300; letter-spacing: .02em; }
   #count { font-size: 18px; opacity: .7; height: 24px; }
+  body.no-ring #ring { display: none; }
+  /* With instructions off, only the Start and Paused prompts show. */
+  body.no-text.running #phase, body.no-count.running #count { visibility: hidden; }
+  /* The countdown moves up into the instructions' place; the circle stays put. */
+  body.no-text.running #count { transform: translateY(-40px); }
   #bar { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); right: 12px; display: flex; gap: 8px; flex-wrap: wrap;
     align-items: flex-start; transition: opacity .6s; z-index: 10; }
   #settings { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(30px + env(safe-area-inset-bottom)); z-index: 10; transition: opacity .6s; }
@@ -54,6 +73,7 @@
   #tune h3:first-child { margin-top: 0; }
   #tune output { text-align: right; font-variant-numeric: tabular-nums; }
   #tune input[type=range] { width: 100%; }
+  #tune input[type=checkbox] { justify-self: start; }
   #tune .foot { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; }
   #tune .foot span { opacity: .6; font-size: 12px; }
   #credit { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(8px + env(safe-area-inset-bottom));
@@ -80,7 +100,7 @@
 </div>
 
 <div id="guide">
-  <div id="ring"></div>
+  <div id="ring"><div id="circle"></div><div id="dot"></div></div>
   <div id="phase">Press Start</div>
   <div id="count"></div>
 </div>
@@ -103,7 +123,7 @@
   ];
 
   // ---------- Settings ----------
-  const DEFAULTS = { inS: 4, hold1: 4, outS: 4, hold2: 4, zoomIn: 1.6, zoomOut: 1.3, wander: 0.6, every: 3, fade: 8 };
+  const DEFAULTS = { inS: 4, hold1: 4, outS: 4, hold2: 4, zoomIn: 1.6, zoomOut: 1.3, wander: 0.6, every: 3, fade: 8, reverse: false, showText: true, showCount: true, showRing: true };
   const FIELDS = [
     { h: "Breathing" },
     { key: "inS",    label: "Breathe in",      min: 1, max: 12, step: 0.5, unit: "s" },
@@ -111,12 +131,17 @@
     { key: "outS",   label: "Breathe out",     min: 1, max: 12, step: 0.5, unit: "s" },
     { key: "hold2",  label: "Hold after out",  min: 0, max: 12, step: 0.5, unit: "s" },
     { h: "Zoom" },
-    { key: "zoomIn",  label: "Zoom in per breath",  min: 1.05, max: 3, step: 0.05, unit: "×" },
-    { key: "zoomOut", label: "Zoom out per breath", min: 1,    max: 3, step: 0.05, unit: "×" },
+    { key: "reverse", label: "Start close, end wide", check: true },
+    { key: "zoomIn",  label: "Zoom on breath in",   min: 1.05, max: 3, step: 0.05, unit: "×" },
+    { key: "zoomOut", label: "Zoom on breath out",  min: 1,    max: 3, step: 0.05, unit: "×" },
     { key: "wander",  label: "Wander",              min: 0,    max: 1, step: 0.05, unit: "" },
     { h: "Images" },
     { key: "every", label: "Change image every", min: 0, max: 15, step: 0.5, unit: "min" },
     { key: "fade",  label: "Fade length",        min: 1, max: 20, step: 1,   unit: "s" },
+    { h: "Display" },
+    { key: "showText",  label: "Show instructions", check: true },
+    { key: "showCount", label: "Show countdown",    check: true },
+    { key: "showRing", label: "Show circle", check: true },
   ];
   const PRESETS = [
     { name: "Box breathing 4·4·4·4", v: [4, 4, 4, 4] },
@@ -145,19 +170,25 @@
     `<option value="custom">Custom</option>`;
 
   const fmt = (f, v) => (f.key === "every" && v === 0 ? "off" : (Number.isInteger(v) ? v : v.toFixed(2).replace(/0$/, "")) + (f.unit ? " " + f.unit : ""));
-  tune.innerHTML = FIELDS.map((f) => f.h ? `<h3>${f.h}</h3>` :
+  tune.innerHTML = FIELDS.map((f) => f.h ? `<h3>${f.h}</h3>` : f.check ?
+    `<label class="row"><span>${f.label}</span><input type="checkbox" id="f-${f.key}"></label>` :
     `<label class="row"><span>${f.label}</span>
        <input type="range" id="f-${f.key}" min="${f.min}" max="${f.max}" step="${f.step}">
        <output id="o-${f.key}"></output></label>`).join("") +
     `<div class="foot"><span>Changes apply from the next step.</span><button id="reset">Reset</button></div>`;
 
   function syncPanel() {
-    for (const f of FIELDS) if (f.key) { $("f-" + f.key).value = S[f.key]; $("o-" + f.key).textContent = fmt(f, S[f.key]); }
+    for (const f of FIELDS) if (f.check) $("f-" + f.key).checked = S[f.key];
+      else if (f.key) { $("f-" + f.key).value = S[f.key]; $("o-" + f.key).textContent = fmt(f, S[f.key]); }
+    document.body.classList.toggle("no-text", !S.showText);
+    document.body.classList.toggle("no-count", !S.showCount);
+    document.body.classList.toggle("no-ring", !S.showRing);
     const p = PRESETS.findIndex((p) => p.v.every((v, i) => v === S[BREATH_KEYS[i]]));
     patternSel.value = p < 0 ? "custom" : String(p);
   }
   for (const f of FIELDS) if (f.key) $("f-" + f.key).addEventListener("input", (e) => {
-    S[f.key] = +e.target.value; save(); syncPanel();
+    S[f.key] = f.check ? e.target.checked : +e.target.value; save(); syncPanel();
+    if (f.key === "reverse") restartJourney();
   });
   $("reset").addEventListener("click", () => { S = { ...DEFAULTS }; save(); syncPanel(); });
   $("tuneBtn").addEventListener("click", () => settings.classList.toggle("open"));
@@ -224,6 +255,7 @@
     const newL = layers[1 - front], oldL = layers[front];
     front = 1 - front; currentImage = backImage; imageSel.value = currentImage;
     resetJourney();
+    if (S.reverse) goDeepNow(active());
     // New image fades in on top; the old one stays fully visible under it, so there is no dark dip.
     newL.style.transition = "none"; newL.style.opacity = 0; newL.style.zIndex = 2; oldL.style.zIndex = 1;
     newL.classList.add("front"); oldL.classList.remove("front");
@@ -243,7 +275,7 @@
   }
 
   // First image: show it, then preload the next one.
-  active().addOnceHandler("open", () => { goHomeNow(active()); layers[front].style.opacity = 1; loadBack(1); });
+  active().addOnceHandler("open", () => { goHomeNow(active()); if (S.reverse) goDeepNow(active()); layers[front].style.opacity = 1; loadBack(1); });
   layers[front].classList.add("front");
   active().open(tileSource(IMAGES[0]));
   imageSel.addEventListener("change", () => crossfadeTo(+imageSel.value));
@@ -251,9 +283,12 @@
   // ---------- Camera ----------
   // The "journey": each breath in dives toward a point, each breath out backs out
   // less, so you sink slowly deeper. At max depth, one breath out returns home.
+  // With "Start close, end wide" it runs the other way: it starts at full zoom, each breath
+  // in backs out, each breath out dives in less, so you rise slowly to the whole image.
+  // At the whole image, one breath out dives back in somewhere new.
   let wide = null;        // zoom level we rest at after a breath out
-  let returning = false;
-  function resetJourney() { wide = null; returning = false; }
+  let returning = false, restingWide = false;
+  function resetJourney() { wide = null; returning = false; restingWide = false; }
 
   // Mosaics have ragged black borders, so the camera stays this far inside each edge.
   const EDGE = 0.03;
@@ -269,12 +304,26 @@
   }
 
   // Keep the view inside the image at zoom z (OpenSeadragon zoom 1 = image width fills the view).
-  function clampCenter(c, z) {
-    const img = innerBounds(active());
-    const size = active().viewport.getContainerSize();
+  function clampCenter(c, z, v = active()) {
+    const img = innerBounds(v);
+    const size = v.viewport.getContainerSize();
     const halfW = 0.5 / z, halfH = 0.5 / z * size.y / size.x;
     const fit = (v, lo, hi, half) => (hi - lo <= 2 * half) ? (lo + hi) / 2 : Math.min(Math.max(v, lo + half), hi - half);
     return new OpenSeadragon.Point(fit(c.x, img.x, img.x + img.width, halfW), fit(c.y, img.y, img.y + img.height, halfH));
+  }
+
+  // Full zoom on a random spot away from the edges.
+  function goDeepNow(v) {
+    const b = innerBounds(v), max = v.viewport.getMaxZoom();
+    const p = new OpenSeadragon.Point(b.x + b.width * (0.2 + 0.6 * Math.random()), b.y + b.height * (0.2 + 0.6 * Math.random()));
+    v.viewport.zoomTo(max, null, true);
+    v.viewport.panTo(clampCenter(p, max, v), true);
+  }
+  // The direction changed: start the journey over from its first view.
+  function restartJourney() {
+    if (!active().world.getItemCount()) return;
+    cancelAnimationFrame(raf); resetJourney();
+    S.reverse ? goDeepNow(active()) : goHomeNow(active());
   }
 
   function pickPoint() {
@@ -313,6 +362,7 @@
     if (!active().world.getItemCount()) return;
     const vp = active().viewport;
     const home = homeZoom(active()), max = vp.getMaxZoom();
+    if (S.reverse) return moveReverse(kind, seconds, vp, home, max);
     if (wide === null) wide = home;
     if (userMoved) {                       // restart the journey from the current zoom
       const z = vp.getZoom(true);
@@ -335,21 +385,72 @@
     }
   }
 
+  // "wide" here is the zoom we rest at after a breath out, as in move().
+  function moveReverse(kind, seconds, vp, home, max) {
+    if (wide === null) wide = vp.getZoom(true);
+    if (userMoved) {
+      const z = vp.getZoom(true);
+      wide = kind === "in" ? z : z * S.zoomIn;
+      returning = false; userMoved = false;
+    }
+    if (kind === "in") {
+      const target = Math.max(wide / S.zoomIn, home);
+      animateTo(vp.getCenter(true), target, seconds);
+      if (target <= home * 1.05) returning = true;
+    } else if (kind === "out") {
+      if (returning && timeForNewImage()) {  // rest on the whole image; the next image fades in after
+        restingWide = true; return;
+      }
+      if (returning) {                       // at the whole image: dive back in somewhere new
+        wide = max; returning = false;
+      } else {
+        wide = Math.min(Math.max(wide / S.zoomIn, home) * S.zoomOut, max);
+      }
+      animateTo(pickPoint(), wide, seconds);
+    }
+  }
+
   // ---------- Breathing loop ----------
   let running = false, timer = null, tick = null;
+
+  // Orbiting dot: where we are in the cycle, as a fraction of the cycle's length.
+  const dot = $("dot");
+  let stepAt = 0, stepSecs = 0, stepOffset = 0, cycleSecs = 1, dotRaf = 0;
+  const onRing = (deg, shift) => `rotate(${deg}deg) translateY(calc(-45px * var(--s) - ${shift}px))`;
+  function placeTicks(list) {
+    ring.querySelectorAll(".tick").forEach((t) => t.remove());
+    let acc = 0;
+    for (const [, secs] of list) {
+      const t = document.createElement("div");
+      t.className = "tick"; t.style.transform = onRing(acc / cycleSecs * 360, 1);
+      ring.appendChild(t); acc += secs;
+    }
+  }
+  function moveDot(now) {
+    const done = Math.min((now - stepAt) / 1000, stepSecs);
+    dot.style.transform = onRing((stepOffset + done) / cycleSecs * 360, 1);
+    dotRaf = requestAnimationFrame(moveDot);
+  }
+
+  const timeForNewImage = () => S.every > 0 && Date.now() - lastSwitch >= S.every * 60000;
 
   function runStep(i) {
     const list = steps();
     const [label, secs, kind] = list[i % list.length];
+    cycleSecs = list.reduce((a, s) => a + s[1], 0);
+    stepOffset = list.slice(0, i % list.length).reduce((a, s) => a + s[1], 0);
+    stepAt = performance.now(); stepSecs = secs;
+    placeTicks(list);
     if (i > 0 && i % list.length === 0) {                 // a cycle just ended
       $("guide").classList.add("docked");
-      if (S.every > 0 && Date.now() - lastSwitch >= S.every * 60000)
+      // Going wide, the image changes only once the view has reached the whole image.
+      if (timeForNewImage() && (!S.reverse || restingWide))
         crossfadeTo((currentImage + 1) % IMAGES.length);
     }
     phaseEl.textContent = label;
     ring.style.transitionDuration = secs + "s";
-    if (kind === "in") ring.style.transform = "scale(1)";
-    if (kind === "out") ring.style.transform = "scale(.5)";
+    if (kind === "in") ring.style.setProperty("--s", 1);
+    if (kind === "out") ring.style.setProperty("--s", .5);
     move(kind, secs);
 
     let left = Math.ceil(secs);
@@ -381,16 +482,17 @@
     keepAwake(true);
     lastSwitch = Date.now();
     startBtn.textContent = "Pause";
-    document.body.classList.add("calm");
+    document.body.classList.add("calm", "running");
     runStep(0);
+    cancelAnimationFrame(dotRaf); dotRaf = requestAnimationFrame(moveDot);
   }
 
   function stop() {
     running = false;
     keepAwake(false);
-    clearTimeout(timer); clearInterval(tick); cancelAnimationFrame(raf);
+    clearTimeout(timer); clearInterval(tick); cancelAnimationFrame(raf); cancelAnimationFrame(dotRaf);
     startBtn.textContent = "Start";
-    document.body.classList.remove("calm");
+    document.body.classList.remove("calm", "running");
     phaseEl.textContent = "Paused";
     countEl.textContent = "";
   }
