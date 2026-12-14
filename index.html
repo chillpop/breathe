@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breathe with Roman</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #e8ecf4;
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; overflow: hidden; }
+  /* Two stacked viewers: the top one fades in over the bottom one. */
+  .layer { position: fixed; inset: 0; opacity: 0; pointer-events: none; }
+  .layer.front { pointer-events: auto; }   /* only the visible viewer takes clicks and drags */
+  .layer > div { width: 100vw; height: 100vh; }
+  #guide { position: fixed; left: 50%; bottom: 12vh; width: 200px; transform: translateX(-50%) scale(1);
+    transform-origin: left bottom; text-align: center; pointer-events: none; text-shadow: 0 1px 12px #000;
+    transition: left 3s ease-in-out, bottom 3s ease-in-out, transform 3s ease-in-out; z-index: 5; }
+  #guide.docked { left: 24px; bottom: 28px; transform: translateX(0) scale(.7); }
+  #ring { width: 90px; height: 90px; margin: 0 auto 14px; border: 2px solid rgba(232,236,244,.8);
+    border-radius: 50%; transform: scale(.5); transition-property: transform;
+    transition-timing-function: cubic-bezier(0.37, 0, 0.63, 1); /* sine in-out, same as the zoom */ }
+  #phase { font-size: 28px; font-weight: 300; letter-spacing: .02em; }
+  #count { font-size: 18px; opacity: .7; height: 24px; }
+  #bar { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; flex-wrap: wrap;
+    align-items: flex-start; transition: opacity .6s; z-index: 10; }
+  #settings { position: fixed; right: 12px; bottom: 30px; z-index: 10; transition: opacity .6s; }
+  body.calm #bar, body.calm #settings:not(.open) { opacity: 0; }
+  body.calm #bar:hover, body.calm #settings:hover { opacity: 1; }
+  #tuneBtn { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; }
+  select, button { font: inherit; font-size: 14px; color: #e8ecf4; background: rgba(20,24,34,.75);
+    border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 8px 10px; }
+  button { cursor: pointer; }
+  #tune { display: none; position: absolute; right: 0; bottom: 50px; width: min(380px, calc(100vw - 24px));
+    padding: 12px 14px; border-radius: 10px;
+    background: rgba(14,17,26,.88); border: 1px solid rgba(255,255,255,.15); font-size: 14px; }
+  #settings.open #tune { display: block; }
+  #tune .row { display: grid; grid-template-columns: 150px 1fr 52px; gap: 10px; align-items: center; margin: 6px 0; }
+  #tune h3 { margin: 12px 0 4px; font-size: 12px; font-weight: 600; opacity: .6; }
+  #tune h3:first-child { margin-top: 0; }
+  #tune output { text-align: right; font-variant-numeric: tabular-nums; }
+  #tune input[type=range] { width: 100%; }
+  #tune .foot { margin-top: 10px; display: flex; justify-content: space-between; align-items: center; }
+  #tune .foot span { opacity: .6; font-size: 12px; }
+  #credit { position: fixed; right: 12px; bottom: 8px; font-size: 12px; opacity: .5; z-index: 5; }
+  #credit a { color: inherit; }
+</style>
+</head>
+<body>
+<div class="layer" id="layer0"><div id="v0"></div></div>
+<div class="layer" id="layer1"><div id="v1"></div></div>
+
+<div id="bar">
+  <select id="image" aria-label="Image"></select>
+  <select id="pattern" aria-label="Breathing pattern"></select>
+  <button id="start">Start</button>
+</div>
+
+<div id="settings">
+  <div id="tune"></div>
+  <button id="tuneBtn" aria-label="Settings" title="Settings">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  </button>
+</div>
+
+<div id="guide">
+  <div id="ring"></div>
+  <div id="phase">Press Start</div>
+  <div id="count"></div>
+</div>
+
+<div id="credit">Images: NASA / STScI, Nancy Grace Roman Space Telescope ·
+  <a href="https://science.nasa.gov/mission/roman-space-telescope/first-images/">source</a></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/openseadragon/4.1.1/openseadragon.min.js"></script>
+<script>
+{
+  // Deep Zoom manifests from NASA's first-images page, inlined because
+  // stsci-opo.org sends no CORS header for the .dzi XML. Tiles load as plain images.
+  const IMAGES = [
+    { name: "Carina Nebula Complex",       id: "01M8T3MQVVB82KNJ2RBHKEM0ND", fmt: "jpg", w: 45680, h: 28406 },
+    { name: "Orion Nebula",                id: "01M8PTVR3M16AVNEX6S6D1HV45", fmt: "jpg", w: 55320, h: 57844 },
+    { name: "Milky Way Core",              id: "01M8S7KHFSSGZG3Y26GBBRKDS8", fmt: "jpg", w: 97501, h: 107819 },
+    { name: "Large Magellanic Cloud Core", id: "01M84PD57MCHYM3B4JF4878WPS", fmt: "jpg", w: 52205, h: 31171 },
+    { name: "Ghostly Galaxy Fornax A",     id: "01M89HW1PJ88FH3T7X9EATNR95", fmt: "png", w: 30237, h: 19976 },
+    { name: "Abell 3128 Galaxy Cluster",   id: "01M8G3A09A2C9YBP30DJNDAQNK", fmt: "jpg", w: 31000, h: 21000 },
+  ];
+
+  // ---------- Settings ----------
+  const DEFAULTS = { inS: 4, hold1: 4, outS: 4, hold2: 4, zoomIn: 1.6, zoomOut: 1.3, wander: 0.6, every: 3, fade: 8 };
+  const FIELDS = [
+    { h: "Breathing" },
+    { key: "inS",    label: "Breathe in",      min: 1, max: 12, step: 0.5, unit: "s" },
+    { key: "hold1",  label: "Hold after in",   min: 0, max: 12, step: 0.5, unit: "s" },
+    { key: "outS",   label: "Breathe out",     min: 1, max: 12, step: 0.5, unit: "s" },
+    { key: "hold2",  label: "Hold after out",  min: 0, max: 12, step: 0.5, unit: "s" },
+    { h: "Zoom" },
+    { key: "zoomIn",  label: "Zoom in per breath",  min: 1.05, max: 3, step: 0.05, unit: "×" },
+    { key: "zoomOut", label: "Zoom out per breath", min: 1,    max: 3, step: 0.05, unit: "×" },
+    { key: "wander",  label: "Wander",              min: 0,    max: 1, step: 0.05, unit: "" },
+    { h: "Images" },
+    { key: "every", label: "Change image every", min: 0, max: 15, step: 0.5, unit: "min" },
+    { key: "fade",  label: "Fade length",        min: 1, max: 20, step: 1,   unit: "s" },
+  ];
+  const PRESETS = [
+    { name: "Box breathing 4·4·4·4", v: [4, 4, 4, 4] },
+    { name: "Relaxing 4·7·8",        v: [4, 7, 8, 0] },
+    { name: "Coherent 5·5",          v: [5, 0, 5, 0] },
+  ];
+  const BREATH_KEYS = ["inS", "hold1", "outS", "hold2"];
+  const STORE = "roman-breathe-settings";
+
+  let S = { ...DEFAULTS };
+  try { Object.assign(S, JSON.parse(localStorage.getItem(STORE) || "{}")); } catch (e) {}
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} };
+
+  const steps = () => [
+    ["Breathe in", S.inS, "in"], ["Hold", S.hold1, "hold"],
+    ["Breathe out", S.outS, "out"], ["Hold", S.hold2, "hold"],
+  ].filter((s) => s[1] > 0);
+
+  // ---------- UI ----------
+  const $ = (id) => document.getElementById(id);
+  const imageSel = $("image"), patternSel = $("pattern"), startBtn = $("start"), settings = $("settings"), tune = $("tune");
+  const ring = $("ring"), phaseEl = $("phase"), countEl = $("count");
+
+  imageSel.innerHTML = IMAGES.map((im, i) => `<option value="${i}">${im.name}</option>`).join("");
+  patternSel.innerHTML = PRESETS.map((p, i) => `<option value="${i}">${p.name}</option>`).join("") +
+    `<option value="custom">Custom</option>`;
+
+  const fmt = (f, v) => (f.key === "every" && v === 0 ? "off" : (Number.isInteger(v) ? v : v.toFixed(2).replace(/0$/, "")) + (f.unit ? " " + f.unit : ""));
+  tune.innerHTML = FIELDS.map((f) => f.h ? `<h3>${f.h}</h3>` :
+    `<label class="row"><span>${f.label}</span>
+       <input type="range" id="f-${f.key}" min="${f.min}" max="${f.max}" step="${f.step}">
+       <output id="o-${f.key}"></output></label>`).join("") +
+    `<div class="foot"><span>Changes apply from the next step.</span><button id="reset">Reset</button></div>`;
+
+  function syncPanel() {
+    for (const f of FIELDS) if (f.key) { $("f-" + f.key).value = S[f.key]; $("o-" + f.key).textContent = fmt(f, S[f.key]); }
+    const p = PRESETS.findIndex((p) => p.v.every((v, i) => v === S[BREATH_KEYS[i]]));
+    patternSel.value = p < 0 ? "custom" : String(p);
+  }
+  for (const f of FIELDS) if (f.key) $("f-" + f.key).addEventListener("input", (e) => {
+    S[f.key] = +e.target.value; save(); syncPanel();
+  });
+  $("reset").addEventListener("click", () => { S = { ...DEFAULTS }; save(); syncPanel(); });
+  $("tuneBtn").addEventListener("click", () => settings.classList.toggle("open"));
+  patternSel.addEventListener("change", () => {
+    const p = PRESETS[+patternSel.value]; if (!p) return;
+    BREATH_KEYS.forEach((k, i) => (S[k] = p.v[i])); save(); syncPanel();
+    if (running) { stop(); start(); }
+  });
+  syncPanel();
+
+  // ---------- Viewers and crossfade ----------
+  const tileSource = (im) => ({
+    Image: {
+      xmlns: "http://schemas.microsoft.com/deepzoom/2008",
+      Url: `https://stsci-opo.org/STScI-${im.id}/manifest_files/`,
+      Format: im.fmt, Overlap: "1", TileSize: "256",
+      Size: { Width: String(im.w), Height: String(im.h) },
+    },
+  });
+  const makeViewer = (el) => OpenSeadragon({
+    element: $(el), showNavigationControl: false, visibilityRatio: 1, constrainDuringPan: true,
+    immediateRender: false, blendTime: 0.5, maxZoomPixelRatio: 1, homeFillsViewer: true,
+    gestureSettingsMouse: { clickToZoom: false }, gestureSettingsTouch: { clickToZoom: false },
+  });
+  const layers = [$("layer0"), $("layer1")];
+  const viewers = [makeViewer("v0"), makeViewer("v1")];
+  let front = 0;                       // index of the visible viewer
+  const active = () => viewers[front];
+  const back = () => viewers[1 - front];
+  let backImage = -1, backReady = false, fadeTimer = 0, lastSwitch = Date.now();
+  let currentImage = 0;
+
+  function loadBack(idx, then) {
+    backImage = idx; backReady = false;
+    const v = back();
+    v.addOnceHandler("open", () => { goHomeNow(v); backReady = true; if (then) then(); });
+    back().open(tileSource(IMAGES[idx]));
+  }
+
+  function showBack() {
+    cancelAnimationFrame(raf);
+    const newL = layers[1 - front], oldL = layers[front];
+    front = 1 - front; currentImage = backImage; imageSel.value = currentImage;
+    resetJourney();
+    // New image fades in on top; the old one stays fully visible under it, so there is no dark dip.
+    newL.style.transition = "none"; newL.style.opacity = 0; newL.style.zIndex = 2; oldL.style.zIndex = 1;
+    newL.classList.add("front"); oldL.classList.remove("front");
+    newL.offsetWidth;
+    newL.style.transition = `opacity ${S.fade}s ease-in-out`; newL.style.opacity = 1;
+    clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(() => {
+      oldL.style.transition = "none"; oldL.style.opacity = 0;
+      loadBack((currentImage + 1) % IMAGES.length);      // preload the next one
+    }, S.fade * 1000);
+  }
+
+  function crossfadeTo(idx) {
+    lastSwitch = Date.now();
+    if (backImage === idx && backReady) showBack();
+    else loadBack(idx, showBack);
+  }
+
+  // First image: show it, then preload the next one.
+  active().addOnceHandler("open", () => { goHomeNow(active()); layers[front].style.opacity = 1; loadBack(1); });
+  layers[front].classList.add("front");
+  active().open(tileSource(IMAGES[0]));
+  imageSel.addEventListener("change", () => crossfadeTo(+imageSel.value));
+
+  // ---------- Camera ----------
+  // The "journey": each breath in dives toward a point, each breath out backs out
+  // less, so you sink slowly deeper. At max depth, one breath out returns home.
+  let wide = null;        // zoom level we rest at after a breath out
+  let returning = false;
+  function resetJourney() { wide = null; returning = false; }
+
+  // Mosaics have ragged black borders, so the camera stays this far inside each edge.
+  const EDGE = 0.03;
+  function innerBounds(v) {
+    const b = v.world.getItemAt(0).getBounds();
+    return new OpenSeadragon.Rect(b.x + b.width * EDGE, b.y + b.height * EDGE, b.width * (1 - 2 * EDGE), b.height * (1 - 2 * EDGE));
+  }
+  // Widest view: the inner part of the image fills the window (no letterboxing).
+  const homeZoom = (v) => v.viewport.getHomeZoom() / (1 - 2 * EDGE);
+  function goHomeNow(v) {
+    v.viewport.zoomTo(homeZoom(v), null, true);
+    v.viewport.panTo(innerBounds(v).getCenter(), true);
+  }
+
+  // Keep the view inside the image at zoom z (OpenSeadragon zoom 1 = image width fills the view).
+  function clampCenter(c, z) {
+    const img = innerBounds(active());
+    const size = active().viewport.getContainerSize();
+    const halfW = 0.5 / z, halfH = 0.5 / z * size.y / size.x;
+    const fit = (v, lo, hi, half) => (hi - lo <= 2 * half) ? (lo + hi) / 2 : Math.min(Math.max(v, lo + half), hi - half);
+    return new OpenSeadragon.Point(fit(c.x, img.x, img.x + img.width, halfW), fit(c.y, img.y, img.y + img.height, halfH));
+  }
+
+  function pickPoint() {
+    // A random point inside the current view; Wander sets how far from the middle it may be.
+    const b = active().viewport.getBounds(true);
+    const r = () => 0.5 + (Math.random() - 0.5) * S.wander;
+    return new OpenSeadragon.Point(b.x + b.width * r(), b.y + b.height * r());
+  }
+
+  // Our own animation, so a move lasts exactly as long as its breath step.
+  // Zoom changes geometrically, so the speed looks even at every depth.
+  let raf = 0;
+  function animateTo(center, zoom, seconds) {
+    cancelAnimationFrame(raf);
+    const vp = active().viewport;
+    const c0 = vp.getCenter(true), z0 = vp.getZoom(true);
+    const c1 = clampCenter(center, zoom);
+    const t0 = performance.now();
+    const frame = (now) => {
+      const t = Math.min((now - t0) / (seconds * 1000), 1);
+      const e = 0.5 - Math.cos(Math.PI * t) / 2;           // sine ease in and out
+      vp.zoomTo(z0 * Math.pow(zoom / z0, e), null, true);
+      vp.panTo(new OpenSeadragon.Point(c0.x + (c1.x - c0.x) * e, c0.y + (c1.y - c0.y) * e), true);
+      if (t < 1) raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+  }
+
+  function move(kind, seconds) {
+    if (!active().world.getItemCount()) return;
+    const vp = active().viewport;
+    const home = homeZoom(active()), max = vp.getMaxZoom();
+    if (wide === null) wide = home;
+
+    if (kind === "in") {
+      const target = Math.min(wide * S.zoomIn, max);
+      animateTo(pickPoint(), target, seconds);
+      if (target >= max * 0.95) returning = true;
+    } else if (kind === "out") {
+      if (returning) {
+        animateTo(innerBounds(active()).getCenter(), home, seconds);
+        resetJourney();
+      } else {
+        wide = Math.max(home, Math.min(wide * S.zoomIn / S.zoomOut, max / S.zoomIn));
+        animateTo(vp.getCenter(true), wide, seconds);
+      }
+    }
+  }
+
+  // ---------- Breathing loop ----------
+  let running = false, timer = null, tick = null;
+
+  function runStep(i) {
+    const list = steps();
+    const [label, secs, kind] = list[i % list.length];
+    if (i > 0 && i % list.length === 0) {                 // a cycle just ended
+      $("guide").classList.add("docked");
+      if (S.every > 0 && Date.now() - lastSwitch >= S.every * 60000)
+        crossfadeTo((currentImage + 1) % IMAGES.length);
+    }
+    phaseEl.textContent = label;
+    ring.style.transitionDuration = secs + "s";
+    if (kind === "in") ring.style.transform = "scale(1)";
+    if (kind === "out") ring.style.transform = "scale(.5)";
+    move(kind, secs);
+
+    let left = Math.ceil(secs);
+    countEl.textContent = left;
+    clearInterval(tick);
+    tick = setInterval(() => { left -= 1; countEl.textContent = left > 0 ? left : ""; }, 1000);
+    timer = setTimeout(() => runStep(i + 1), secs * 1000);
+  }
+
+  // Keep the screen on while breathing runs. Needs a secure page (https);
+  // the browser drops the lock when the tab is hidden, so take it again on return.
+  let wakeLock = null;
+  async function keepAwake(on) {
+    try {
+      if (on && !wakeLock && "wakeLock" in navigator) {
+        wakeLock = await navigator.wakeLock.request("screen");
+        wakeLock.addEventListener("release", () => { wakeLock = null; });
+      } else if (!on && wakeLock) {
+        await wakeLock.release();
+      }
+    } catch (e) { wakeLock = null; }   // refused (low battery, not secure); breathing still works
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (running && document.visibilityState === "visible") keepAwake(true);
+  });
+
+  function start() {
+    running = true;
+    keepAwake(true);
+    lastSwitch = Date.now();
+    startBtn.textContent = "Pause";
+    document.body.classList.add("calm");
+    runStep(0);
+  }
+
+  function stop() {
+    running = false;
+    keepAwake(false);
+    clearTimeout(timer); clearInterval(tick); cancelAnimationFrame(raf);
+    startBtn.textContent = "Start";
+    document.body.classList.remove("calm");
+    phaseEl.textContent = "Paused";
+    countEl.textContent = "";
+  }
+
+  const toggle = () => (running ? stop() : start());
+  startBtn.addEventListener("click", toggle);
+  // A quick click or tap on the image starts or pauses; a drag still pans.
+  // A tap outside the open settings panel only closes the panel.
+  let closingTap = false;
+  document.addEventListener("pointerdown", (e) => {
+    closingTap = settings.classList.contains("open") && !settings.contains(e.target);
+    if (closingTap) settings.classList.remove("open");
+  }, true);
+  for (const v of viewers) v.addHandler("canvas-click", (e) => {
+    if (e.quick && !closingTap) toggle();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && !e.target.matches("input, select, button")) { e.preventDefault(); toggle(); }
+  });
+
+  // Testing hook: #autostart starts the loop and exposes state to scripts.
+  if (location.hash === "#autostart") {
+    window.app = { get viewer() { return active(); }, get wakeLock() { return !!wakeLock; }, S, get front() { return front; }, crossfadeTo,
+                   get currentImage() { return currentImage; } };
+    active().addOnceHandler("open", start);
+  }
+}
+</script>
+</body>
+</html>
