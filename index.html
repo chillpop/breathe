@@ -21,6 +21,8 @@
   /* Two stacked viewers: the top one fades in over the bottom one. */
   .layer { position: absolute; left: 0; right: 0; opacity: 0; pointer-events: none; }   /* top, height: placeLayers() */
   .layer.front { pointer-events: auto; }   /* only the visible viewer takes clicks and drags */
+  /* OpenSeadragon sets pointer-events on its own elements, so switch them off explicitly. */
+  .layer:not(.front) * { pointer-events: none !important; }
   .layer > div { width: 100%; height: 100%; }
   #guide { position: fixed; left: 50%; bottom: 12vh; width: 170px; transform: translateX(-50%) scale(1);
     transform-origin: left bottom; text-align: center; pointer-events: none; text-shadow: 0 1px 12px #000;
@@ -301,11 +303,22 @@
     raf = requestAnimationFrame(frame);
   }
 
+  // A drag, pinch or wheel on the image takes over from the current move. The next
+  // breath step carries on from wherever the person left the view.
+  let userMoved = false;
+  for (const v of viewers) for (const ev of ["canvas-drag", "canvas-pinch", "canvas-scroll"])
+    v.addHandler(ev, () => { cancelAnimationFrame(raf); userMoved = true; });
+
   function move(kind, seconds) {
     if (!active().world.getItemCount()) return;
     const vp = active().viewport;
     const home = homeZoom(active()), max = vp.getMaxZoom();
     if (wide === null) wide = home;
+    if (userMoved) {                       // restart the journey from the current zoom
+      const z = vp.getZoom(true);
+      wide = kind === "out" ? z / S.zoomIn : z;
+      returning = false; userMoved = false;
+    }
 
     if (kind === "in") {
       const target = Math.min(wide * S.zoomIn, max);
